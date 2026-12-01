@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IETD Isopluvial Map Explorer</title>
+<meta name="description" content="Explore the 49 revised IETD isopluvial maps for the Southeast US: pick an inter-event time definition and a return period.">
+<style>
+:root{
+  --navy:#1F4E78; --blue:#2E75B6; --ink:#1f2933; --muted:#5f6b76; --line:#dde3ea;
+  --bg:#ffffff; --panel:#f6f8fb; --sel:#1F4E78; --selText:#fff; --hl:#fff3c4;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:1400px;margin:0 auto;padding:14px 16px 18px}
+header h1{margin:0;font-size:20px;color:var(--navy);letter-spacing:.2px}
+header p{margin:2px 0 0;color:var(--muted);font-size:13.5px}
+
+.controls{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:flex-end;margin:12px 0 12px}
+.group label{display:block;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:5px}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+.seg button{all:unset;cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600;color:var(--navy);
+  border-right:1px solid var(--line);min-width:30px;text-align:center}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:#eef3f9}
+.seg button[aria-pressed="true"]{background:var(--sel);color:var(--selText)}
+.seg button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.nav{display:flex;gap:6px}
+.nav button{all:unset;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-weight:600;color:var(--navy);background:#fff}
+.nav button:hover{background:#eef3f9}
+.nav button:focus-visible{outline:2px solid var(--blue)}
+
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+.mapbox{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;justify-content:center;position:relative}
+.mapbox img{display:block;max-width:100%;height:auto;max-height:calc(100vh - 215px);cursor:zoom-in;transition:opacity .15s}
+.mapbox img.loading{opacity:.4}
+.zoomhint{position:absolute;right:12px;top:10px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.85);padding:2px 8px;border-radius:6px}
+
+.side{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card h2{margin:0 0 8px;font-size:15px;color:var(--navy)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-bottom:8px}
+.stat .k{font-size:12px;color:var(--muted)}
+.stat .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.list{margin:6px 0 0;padding:0;list-style:none;font-size:13.5px}
+.list li{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:3px 0}
+.list li span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+.sub{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-top:8px}
+
+select{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--line);padding:4px 2px;text-align:center;white-space:nowrap}
+thead th{background:var(--navy);color:#fff;font-weight:600}
+tbody th{background:#eef3f9;color:var(--navy)}
+td{cursor:pointer;background:#fff}
+td:hover{background:#eef3f9}
+td.cur{background:var(--sel);color:#fff;font-weight:700}
+tr.currow th{background:#d6e4f2}
+.note{font-size:12px;color:var(--muted);margin:6px 0 0}
+footer{margin-top:12px;font-size:12px;color:var(--muted)}
+
+/* zoom overlay */
+.zoom{position:fixed;inset:0;background:rgba(20,30,40,.85);display:none;overflow:auto;z-index:10}
+.zoom.on{display:block}
+.zoom img{display:block;margin:20px auto;width:min(1600px,96vw);height:auto;cursor:zoom-out;background:#fff}
+.zoom button{all:unset;position:fixed;top:12px;right:16px;color:#fff;font-size:28px;cursor:pointer;line-height:1}
+
+@media (max-width:900px){
+  .main{grid-template-columns:1fr}
+  .mapbox img{max-height:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Revised IETD Isopluvial Maps – Southeast US</h1>
+    <p>Gumbel EV1 storm depth (in) from 30 NOAA stations, ordinary kriging. Choose an IETD and a return period.</p>
+  </header>
+
+  <div class="controls">
+    <div class="group">
+      <label id="lblI">IETD (hours)</label>
+      <div class="seg" id="segI" role="group" aria-labelledby="lblI"></div>
+    </div>
+    <div class="group">
+      <label id="lblR">Return period (years)</label>
+      <div class="seg" id="segR" role="group" aria-labelledby="lblR"></div>
+    </div>
+    <div class="group">
+      <label>Step through</label>
+      <div class="nav">
+        <button id="prev" title="Previous return period (←)">◀ Prev</button>
+        <button id="next" title="Next return period (→)">Next ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="mapbox">
+      <img id="map" alt="">
+      <span class="zoomhint">Click map to enlarge</span>
+    </div>
+
+    <aside class="side">
+      <section class="card" aria-live="polite">
+        <h2 id="mapTitle"></h2>
+        <div class="stats">
+          <div class="stat"><div class="k">Surface range</div><div class="v" id="sRange"></div></div>
+          <div class="stat"><div class="k">Contour interval</div><div class="v" id="sInt"></div></div>
+          <div class="stat"><div class="k">30-station mean</div><div class="v" id="sMean"></div></div>
+        </div>
+        <div class="sub">Highest stations</div>
+        <ul class="list" id="sHi"></ul>
+        <div class="sub">Lowest stations</div>
+        <ul class="list" id="sLo"></ul>
+      </section>
+
+      <section class="card">
+        <h2>Station depths (in)</h2>
+        <select id="station" aria-label="Choose a station"></select>
+        <table id="tbl" aria-label="Gumbel storm depth by IETD and return period"></table>
+        <p class="note">Click any value to open that map. Highlighted cell = map shown.</p>
+      </section>
+    </aside>
+  </div>
+
+  <footer>Data: NOAA hourly precipitation. IETD event separation: IETD Analysis tool, University of the District of Columbia (UDC). Frequency analysis: Gumbel EV1 with Chin Eq. 6.5 (IDF return period). Keyboard: ← → return period, ↑ ↓ IETD.</footer>
+</div>
+
+<div class="zoom" id="zoom" role="dialog" aria-label="Enlarged map">
+  <button id="zclose" aria-label="Close">×</button>
+  <img id="zimg" alt="">
+</div>
+
+<script src="data.js"></script>
+<script>
+const IE=[1,2,3,6,12,24,72], RP=[1,2,5,10,25,50,100];
+const pad=(n,w)=>String(n).padStart(w,'0');
+const file=(h,t)=>`maps/IETD${pad(h,2)}_T${pad(t,3)}.webp`;
+let st={h:1,t:10,station:'Atlanta'};
+
+// read state from URL hash, e.g. #ietd=24&rp=100&station=Miami
+(function(){const p=new URLSearchParams(location.hash.slice(1));
+  const h=+p.get('ietd'),t=+p.get('rp'),s=p.get('station');
+  if(IE.includes(h))st.h=h; if(RP.includes(t))st.t=t; if(s&&STATIONS[s])st.station=s;})();
+
+const $=id=>document.getElementById(id);
+function buttons(el,vals,key,fmt){
+  vals.forEach(v=>{const b=document.createElement('button');b.textContent=fmt(v);b.dataset.v=v;
+    b.onclick=()=>{st[key]=v;render();};el.appendChild(b);});
+}
+buttons($('segI'),IE,'h',v=>v);
+buttons($('segR'),RP,'t',v=>v);
+
+const sel=$('station');
+Object.keys(STATIONS).forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=`${s}, ${STATIONS[s].state}`;sel.appendChild(o);});
+sel.onchange=()=>{st.station=sel.value;render();};
+
+function listHTML(arr){return arr.map(a=>`<li><span>${a[0]}, ${a[1]}</span><span>${a[2].toFixed(2)} in</span></li>`).join('');}
+
+function render(){
+  const {h,t}=st, m=MAPS[`${h}_${t}`];
+  document.querySelectorAll('#segI button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===h));
+  document.querySelectorAll('#segR button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===t));
+  const img=$('map'); img.classList.add('loading');
+  img.onload=()=>img.classList.remove('loading');
+  img.src=file(h,t);
+  img.alt=`${t}-year, ${h}-hour IETD storm depth map of the Southeast US, ${m.lo} to ${m.hi} inches, contour interval ${m.iv} inch.`;
+  $('mapTitle').textContent=`${t}-yr, ${h}-hr IETD storm depth`;
+  $('sRange').textContent=`${m.lo.toFixed(2)}–${m.hi.toFixed(2)} in`;
+  $('sInt').textContent=`${m.iv} in`;
+  $('sMean').textContent=`${m.mean.toFixed(2)} in`;
+  $('sHi').innerHTML=listHTML(m.top); $('sLo').innerHTML=listHTML(m.low);
+  sel.value=st.station;
+  const d=STATIONS[st.station].d;
+  let html='<thead><tr><th rowspan="2">IETD<br>(hr)</th><th colspan="7">Return period (yr)</th></tr><tr>'+RP.map(r=>`<th>${r}</th>`).join('')+'</tr></thead><tbody>';
+  IE.forEach(i=>{html+=`<tr class="${i===h?'currow':''}"><th>${i}</th>`+
+    d[i].map((v,k)=>`<td class="${i===h&&RP[k]===t?'cur':''}" data-h="${i}" data-t="${RP[k]}">${v.toFixed(2)}</td>`).join('')+'</tr>';});
+  $('tbl').innerHTML=html+'</tbody>';
+  history.replaceState(null,'',`#ietd=${h}&rp=${t}&station=${encodeURIComponent(st.station)}`);
+  // preload neighbours
+  [RP[RP.indexOf(t)+1],RP[RP.indexOf(t)-1]].filter(Boolean).forEach(x=>{new Image().src=file(h,x);});
+}
+$('tbl').onclick=e=>{const c=e.target.closest('td');if(!c)return;st.h=+c.dataset.h;st.t=+c.dataset.t;render();};
+
+function step(arr,key,d){const i=arr.indexOf(st[key]);st[key]=arr[(i+d+arr.length)%arr.length];render();}
+$('prev').onclick=()=>step(RP,'t',-1);
+$('next').onclick=()=>step(RP,'t',1);
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='SELECT')return;
+  if(e.key==='Escape'){$('zoom').classList.remove('on');return;}
+  if(e.key==='ArrowRight'){step(RP,'t',1);e.preventDefault();}
+  if(e.key==='ArrowLeft'){step(RP,'t',-1);e.preventDefault();}
+  if(e.key==='ArrowDown'){step(IE,'h',1);e.preventDefault();}
+  if(e.key==='ArrowUp'){step(IE,'h',-1);e.preventDefault();}
+});
+$('map').onclick=()=>{$('zimg').src=$('map').src;$('zimg').alt=$('map').alt;$('zoom').classList.add('on');};
+$('zoom').onclick=()=>$('zoom').classList.remove('on');
+render();
+</script>
+</body>
+</html>
